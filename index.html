@@ -1000,7 +1000,14 @@ function schedTxt(x,cards){const c=linkedCard(x,cards);const f=x.freq||"mo";
 const newId=()=>Math.random().toString(36).slice(2,8);
 const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 const ymS=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;
-function planStart(p){const day=dayOf(p.day),A=pd(p.asOf)||T0;let d=onDay(A.getFullYear(),A.getMonth(),day);if(d<A)d=addMonthKeep(d,day);if(p.skip)d=addMonthKeep(d,day);return d}
+function planStart(p){const day=dayOf(p.day),A=pd(p.asOf)||T0;let d=onDay(A.getFullYear(),A.getMonth(),day);if(d<A)d=addMonthKeep(d,day);if(p.skip)d=addMonthKeep(d,day);const F=ymD(p.from,day);if(F&&d<F)d=F;return d}
+// 시작·끝 달 (YYYY-MM) -> 그 달 상환일
+function ymD(s,day){const m=/^(\d{4})-(\d{2})$/.exec(s||"");return m?onDay(+m[1],+m[2]-1,day):null}
+// 끝 달까지 남은 횟수
+function planN(p){const day=dayOf(p.day),E=ymD(p.to,day);if(!E)return null;let d=planStart(p);while(d<T0)d=addMonthKeep(d,day);return Math.max(0,ymKey(E)-ymKey(d)+1)}
+function loanFirst(l){const day=dayOf(l.day);let d=nextOn(day);if(l.skipM&&l.skipM===ymS(d))d=addMonthKeep(d,day);const F=ymD(l.from,day);if(F&&d<F)d=F;return d}
+// 끝 달에 다 갚는 월 납부액
+function loanPmt(l){const day=dayOf(l.day),E=ymD(l.to,day);if(!E)return null;const n=ymKey(E)-ymKey(loanFirst(l))+1,b=num(l.bal),r=num(l.rate)/100/12;if(n<=0||!(b>0))return n<=0?b:0;let s=0;for(let j=0;j<n;j++)s+=Math.pow(1+r,-j);return Math.round(b/s*100)/100}
 // installment plans move forward on their own: every payment date passed since the plan was last entered is counted as paid
 function rollPlans(T){let ch=false;(T.plans||[]).forEach(p=>{const n=Math.max(0,Math.round(num(p.n)));if(!p.asOf){p.asOf=iso(T0);ch=true;return}
   if(p.payoff||n<=0||num(p.bal)<=0)return;const day=dayOf(p.day);let d=planStart(p),paid=0;while(paid<n&&d<T0){paid++;d=addMonthKeep(d,day)}
@@ -1037,6 +1044,7 @@ function simulate(){
   const covers=coversC;
   // 카드에 연결된 할부: 다음 명세서에 들어 있는 회차 금액 (명세서 금액에서 떼서 할부 플랜으로 보여주기)
   const PIS={};(S.plans||[]).forEach(p=>{const lc=p.card&&(S.cards||[]).find(c=>c.id===p.card);if(!lc||num(lc.bal)<=0.005)return;const b=num(p.bal),n=Math.max(0,Math.round(num(p.n)));if(!(b>0)||p.payoff||!n)return;const day=dayOf(p.day);let d=planStart(p);while(d<T0)d=addMonthKeep(d,day);if(d<=nextOn(dayOf(lc.day)))PIS[lc.id]=(PIS[lc.id]||0)+b/n});
+  const LIS={};(S.loans||[]).forEach(l=>{const lc=l.card&&(S.cards||[]).find(c=>c.id===l.card);if(!lc||num(lc.bal)<=0.005)return;const b=num(l.bal),pm=num(l.pmt);if(!(b>0)||!(pm>0))return;if(loanFirst(l)<=nextOn(dayOf(lc.day))){LIS[l.id||l.name]=lc;PIS[lc.id]=(PIS[lc.id]||0)+Math.min(pm,b)}});
   const CB={}; // card spending by card id -> month key -> {amt,names}
   const CBD={},CBAD={}; // 마감일 있는 카드: 상환일(iso) -> 금액
   S.ess.forEach(e=>(e.subs||[]).forEach(x=>{const v=num(x.v);if(v<=0)return;const lc=linkedCard(x),isCard=(x.how||"bank")!=="bank",tag=isCard&&!lc?" (카드값)":"";
@@ -1065,10 +1073,10 @@ function simulate(){
   // 이번 달 오늘 전에 카드로 쓴 필수지출 중 카드 잔액에 안 들어 있는 만큼은 다음 카드값에 더하기
   (S.cards||[]).forEach(c=>{if(covers(c)||clDay(c))return;const pc=pastCard(c.id);if(pc.sum<=0.005)return;const un=pc.sum,f=1;const b=(CB[c.id]=CB[c.id]||{});const o=(b[CUR]=b[CUR]||{amt:0,names:new Set(),cats:{},subs:{}});o.amt+=un;pc.names.forEach(n=>o.names.add(n));Object.entries(pc.cats).forEach(([k,v])=>o.cats[k]=(o.cats[k]||0)+v*f);Object.entries(pc.subs).forEach(([k,v])=>o.subs[k]=(o.subs[k]||0)+v*f)});
   const sim=(list,kind)=>list.forEach((l,i)=>{
-    let b=num(l.bal); const full=kind==="cards", r=full?0:num(l.rate)/100/12, pm=full?b:num(l.pmt); const day=dayOf(l.day); let d=nextOn(day); if(kind==="loans"&&l.skipM&&l.skipM===ymS(d))d=addMonthKeep(d,day); const it={kind,i,start:b,steps:[],end:b<1?"done":null,next:b>=1&&pm>0?d:null};
+    let b=num(l.bal); const full=kind==="cards", r=full?0:num(l.rate)/100/12, pm=full?b:num(l.pmt); const day=dayOf(l.day); let d=kind==="loans"?loanFirst(l):nextOn(day); const it={kind,i,start:b,steps:[],end:b<1?"done":null,next:b>=1&&pm>0?d:null};
     if(pm>0){ let guard=0;
       while(d<=HORIZON&&b>0.5&&guard++<60){const pay=Math.min(pm,b);b=(b-pay)*(1+r);
-        if(d>=T0){if(full){const pin=guard===1?Math.min(pay,PIS[l.id]||0):0;const pe=pay-pin;let ex={ecat:"카드값",esub:l.name,kind,dname:l.name};if(guard===1&&(covers(l)||clDay(l))){const pc=clDay(l)?stmtCard(l):pastCard(l.id,true);if(pc.sum>0.005){const sc=pc.sum>pe?pe/pc.sum:1,cats={},subs={};Object.entries(pc.cats).forEach(([c,v])=>cats[c]=v*sc);Object.entries(pc.subs).forEach(([c,v])=>subs[c]=v*sc);const rest=pe-pc.sum*sc;if(rest>0.005){cats["카드값"]=rest;subs["카드값\u0001"+l.name]=rest}ex={ecats:cats,esubs:subs,kind,dname:l.name}}}if(pe>0.005)push(d,l.name+" 카드값",-pe,"ess",ex)}else push(d,l.name,-pay,"debt",{kind,dname:l.name});it.steps.push({d,left:b});}
+        if(d>=T0){if(full){const pin=guard===1?Math.min(pay,PIS[l.id]||0):0;const pe=pay-pin;let ex={ecat:"카드값",esub:l.name,kind,dname:l.name};if(guard===1&&(covers(l)||clDay(l))){const pc=clDay(l)?stmtCard(l):pastCard(l.id,true);if(pc.sum>0.005){const sc=pc.sum>pe?pe/pc.sum:1,cats={},subs={};Object.entries(pc.cats).forEach(([c,v])=>cats[c]=v*sc);Object.entries(pc.subs).forEach(([c,v])=>subs[c]=v*sc);const rest=pe-pc.sum*sc;if(rest>0.005){cats["카드값"]=rest;subs["카드값\u0001"+l.name]=rest}ex={ecats:cats,esubs:subs,kind,dname:l.name}}}if(pe>0.005)push(d,l.name+" 카드값",-pe,"ess",ex)}else push(d,l.name+(guard===1&&LIS[l.id||l.name]?` (${LIS[l.id||l.name].name} 명세서 안)`:""),-pay,"debt",{kind,dname:l.name});it.steps.push({d,left:b});}
         if(b<=0.5&&!it.end)it.end=d; d=addMonthKeep(d,day);}
     }
     items.push(it);
@@ -1152,6 +1160,9 @@ const subVAt=(a,x,k)=>{const o=funOvAt(a,k);if(o==null)return num(x.v);if(hasPct
 const allocVAt=(a,k)=>{const o=funOvAt(a,k);return o==null?allocV(a):(hasPct(a)?Math.max(o,fixedOf(a)):o)};
 const nextWd=w=>{const d=new Date(T0);d.setDate(d.getDate()+((w-d.getDay()+7)%7));return d};
 const daySel=(val,attrs,ph,lab)=>`<select ${attrs} data-f="day" aria-label="${lab||"매월 며칠"}" class="daysel">${ph!==undefined&&ph!==null?`<option value="" ${val===""||val==null?"selected":""}>${esc(ph||"-")}</option>`:""}${Array.from({length:31},(_,k)=>k+1).map(d=>`<option value="${d}" ${String(val)===String(d)?"selected":""}>${d}</option>`).join("")}</select>`;
+const mfld=(label,list,i,f,val)=>`<label class="fld"><span>${label}</span><span class="money"><input type="month" value="${esc(val||"")}" data-list="${list}" data-i="${i}" data-f="${f}" aria-label="${label}"></span></label>`;
+const ro=(h,on)=>on?h.replace("<input ","<input readonly "):h;
+const cardSel=(list,i,v)=>`<label class="fld"><span>카드값에 포함</span><span class="money"><select data-list="${list}" data-i="${i}" data-f="card" aria-label="카드값에 포함"><option value="">안 함</option>${D.cards.map(c=>`<option value="${esc(c.id||"")}" ${v&&v===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></span></label>`;
 const fld=(label,list,i,f,val,{unit="$",step="0.01",type="number"}={})=>{if(unit==="일")return `<label class="fld"><span>${label}</span><span class="money day">${daySel(val??1,`data-list="${list}" data-i="${i}"`,null,label)}<span>일</span></span></label>`;
   if(type==="date")return `<label class="fld"><span>${label}</span><span class="money"><input type="date" value="${esc(val)}" data-list="${list}" data-i="${i}" data-f="${f}" aria-label="${label}"></span></label>`;
   return `<label class="fld"><span>${label}</span><span class="money">${unit==="$"?"<span>$</span>":""}<input type="number" inputmode="decimal" min="0" step="${step}" value="${esc(val)}" data-list="${list}" data-i="${i}" data-f="${f}" aria-label="${label}">${unit!=="$"?`<span>${unit}</span>`:""}</span></label>`};
@@ -1198,11 +1209,11 @@ function buildInputs(){
     <div class="fields">${fld("잔액","cards",i,"bal",c.bal)}${fld("상환일 (매월)","cards",i,"day",c.day,{unit:"일",step:"1"})}${fld("마감일 (매월)","cards",i,"close",c.close??"",{unit:"일",step:"1"})}</div></div>`).join("")+`<button class="add" type="button" data-add="cards">＋ 카드 추가</button>`+upd("cards");
 
   $("plans").innerHTML=D.plans.map((p,i)=>`<div class="row"><input class="tname" value="${esc(p.name)}" data-list="plans" data-i="${i}" data-f="name" aria-label="플랜 이름"><span class="end" id="pe${i}"></span><button class="del" type="button" data-del="plans" data-i="${i}">삭제</button>
-    <div class="fields">${fld("잔액","plans",i,"bal",p.bal)}${fld("남은 횟수","plans",i,"n",p.n,{unit:"회",step:"1"})}${fld("상환일 (매월)","plans",i,"day",p.day,{unit:"일",step:"1"})}<label class="fld"><span>카드</span><span class="money"><select data-list="plans" data-i="${i}" data-f="card" aria-label="카드"><option value="">없음</option>${D.cards.map(c=>`<option value="${esc(c.id||"")}" ${p.card&&p.card===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></span></label></div>
+    <div class="fields">${fld("잔액","plans",i,"bal",p.bal)}${ro(fld("남은 횟수","plans",i,"n",p.n,{unit:"회",step:"1"}),!!p.to)}${fld("상환일 (매월)","plans",i,"day",p.day,{unit:"일",step:"1"})}${mfld("시작","plans",i,"from",p.from)}${mfld("끝","plans",i,"to",p.to)}${cardSel("plans",i,p.card)}</div>
     <div class="meta"><span id="pm${i}"></span><label class="toggle"><input type="checkbox" ${p.skip?"checked":""} data-list="plans" data-i="${i}" data-f="skip"> 이번 달 할부금은 이미 냄</label><label class="toggle"><input type="checkbox" ${p.payoff?"checked":""} data-list="plans" data-i="${i}" data-f="payoff"> 한 번에 다 갚기</label></div></div>`).join("")+`<button class="add" type="button" data-add="plans">＋ 플랜 추가</button>`+upd("plans");
 
   $("loans").innerHTML=D.loans.map((l,i)=>`<div class="row"><input class="tname" value="${esc(l.name)}" data-list="loans" data-i="${i}" data-f="name" aria-label="대출 이름"><span class="end" id="le${i}"></span><button class="del" type="button" data-del="loans" data-i="${i}">삭제</button>
-    <div class="fields">${fld("잔액","loans",i,"bal",l.bal)}${fld("월 납부","loans",i,"pmt",l.pmt)}${fld("상환일 (매월)","loans",i,"day",l.day,{unit:"일",step:"1"})}${fld("연이율","loans",i,"rate",l.rate,{unit:"%"})}</div>
+    <div class="fields">${fld("잔액","loans",i,"bal",l.bal)}${ro(fld("월 납부","loans",i,"pmt",l.pmt),!!l.to)}${fld("상환일 (매월)","loans",i,"day",l.day,{unit:"일",step:"1"})}${fld("연이율","loans",i,"rate",l.rate,{unit:"%"})}${mfld("시작","loans",i,"from",l.from)}${mfld("끝","loans",i,"to",l.to)}${cardSel("loans",i,l.card)}</div>
     <div class="meta"><label class="toggle"><input type="checkbox" ${l.skipM&&l.skipM===ymS(nextOn(dayOf(l.day)))?"checked":""} data-list="loans" data-i="${i}" data-f="skipM"> 이번 달 상환금은 이미 냄</label></div></div>`).join("")+`<button class="add" type="button" data-add="loans">＋ 대출·세금 추가</button>`+upd("loans");
 
   const howSel=(x,attrs)=>`<span class="money"><select ${attrs} data-f="how" aria-label="결제 방법"><option value="bank" ${(x.how||"bank")==="bank"?"selected":""}>통장</option>${D.cards.map(c=>`<option value="card:${esc(c.id)}" ${x.how==="card:"+c.id?"selected":""}>${esc(c.name)}</option>`).join("")}${((x.how||"bank")!=="bank"&&!linkedCard(x,D.cards))?`<option value="${esc(x.how)}" selected>카드 (지정 안 함)</option>`:""}</select></span>`;
@@ -1662,6 +1673,9 @@ function onField(e){
     if(t.dataset.list==="ess"&&f==="freq"&&it.subs&&it.subs.length)it.v=subSum(it);
     if(t.dataset.list==="plans"&&f!=="name")it.asOf=iso(T0);
     if(t.dataset.list==="cards"&&f==="bal")delete it.cbA;
+    if(t.dataset.list==="plans"&&it.to&&f!=="n"&&f!=="name"){const n=planN(it);if(n!=null){it.n=n;const q=document.querySelector(`[data-list="plans"][data-i="${t.dataset.i}"][data-f="n"]`);if(q)q.value=n}}
+    if(t.dataset.list==="loans"&&it.to&&f!=="pmt"&&f!=="name"){const pm=loanPmt(it);if(pm!=null){it.pmt=pm;const q=document.querySelector(`[data-list="loans"][data-i="${t.dataset.i}"][data-f="pmt"]`);if(q)q.value=pm}}
+    if((t.dataset.list==="plans"||t.dataset.list==="loans")&&f==="to"){mark(secOf(t.dataset.list),true);return}
     if(t.dataset.list==="alloc"&&f==="type")it.name=ALLOC[it.type];
     if(t.dataset.list==="alloc"&&f==="total"){pctFix(it);pctShow(+t.dataset.i);mark("bank",false);return}
     if(t.dataset.list==="alloc"&&(f==="from"||f==="to")){mark("bank",true);return}
