@@ -1028,6 +1028,9 @@ function occBetween(f,day,date,A,B){const out=[];f=f||"mo";if(f==="mo"){const dd
 function coversC(c){if(!c)return false;if(clDay(c))return false;if(c.cov===ymS(T0))return true;const a=c.cbA&&c.cbA.m===ymS(T0)?num(c.cbA.v):0;return num(c.bal)-a>0.005&&ymKey(nextOn(dayOf(c.day)))===CUR+1}
 // 할부: 월 할부금 기준. 끝 달이 있으면 남은 횟수는 오늘 기준 자동, 잔액 = 월 할부금 × 남은 횟수
 function syncPlan(p){if(!p)return;let n=Math.max(0,Math.round(num(p.n)));if(p.amt==null||p.amt===""){if(n>0&&num(p.bal)>0)p.amt=Math.round(num(p.bal)/n*100)/100;else return}if(p.to){const m=planN(p);if(m!=null)n=m}p.n=n;p.bal=Math.round(num(p.amt)*n*100)/100}
+// 다 갚은 할부·대출
+function isDone(L,x){if(L==="plans"){syncPlan(x);return num(x.bal)<=0.5||(!x.payoff&&Math.round(num(x.n))<=0)}if(L==="loans")return num(x.bal)<=0.5;return false}
+const clrBtn=L=>(D[L]||[]).some(x=>isDone(L,x))?`<button class="clr" type="button" data-clr="${L}">완료된 항목 지우기</button>`:"";
 function syncPlans(){[S,D].forEach(T=>T&&(T.plans||[]).forEach(syncPlan))}
 function simulate(){syncPlans();
   const ev=[]; const items=[]; // items: {kind,i,start,steps:[{d,left}]}
@@ -1214,11 +1217,11 @@ function buildInputs(){
   (D.plans||[]).forEach(syncPlan);
   $("plans").innerHTML=D.plans.map((p,i)=>`<div class="row"><input class="tname" value="${esc(p.name)}" data-list="plans" data-i="${i}" data-f="name" aria-label="플랜 이름"><span class="end" id="pe${i}"></span><button class="del" type="button" data-del="plans" data-i="${i}">삭제</button>
     <div class="fields">${fld("월 할부금","plans",i,"amt",p.amt)}${ro(fld("남은 횟수","plans",i,"n",p.n,{unit:"회",step:"1"}),!!p.to)}${fld("상환일 (매월)","plans",i,"day",p.day,{unit:"일",step:"1"})}${mfld("시작","plans",i,"from",p.from)}${mfld("끝","plans",i,"to",p.to)}${cardSel("plans",i,p.card)}</div>
-    <div class="meta"><span id="pm${i}"></span><label class="toggle"><input type="checkbox" ${p.skip?"checked":""} data-list="plans" data-i="${i}" data-f="skip"> 이번 달 할부금은 이미 냄</label><label class="toggle"><input type="checkbox" ${p.payoff?"checked":""} data-list="plans" data-i="${i}" data-f="payoff"> 한 번에 다 갚기</label></div></div>`).join("")+`<button class="add" type="button" data-add="plans">＋ 플랜 추가</button>`+upd("plans");
+    <div class="meta"><span id="pm${i}"></span><label class="toggle"><input type="checkbox" ${p.skip?"checked":""} data-list="plans" data-i="${i}" data-f="skip"> 이번 달 할부금은 이미 냄</label><label class="toggle"><input type="checkbox" ${p.payoff?"checked":""} data-list="plans" data-i="${i}" data-f="payoff"> 한 번에 다 갚기</label></div></div>`).join("")+`<button class="add" type="button" data-add="plans">＋ 플랜 추가</button>`+clrBtn("plans")+upd("plans");
 
   $("loans").innerHTML=D.loans.map((l,i)=>`<div class="row"><input class="tname" value="${esc(l.name)}" data-list="loans" data-i="${i}" data-f="name" aria-label="대출 이름"><span class="end" id="le${i}"></span><button class="del" type="button" data-del="loans" data-i="${i}">삭제</button>
     <div class="fields">${fld("잔액","loans",i,"bal",l.bal)}${ro(fld("월 납부","loans",i,"pmt",l.pmt),!!l.to)}${fld("상환일 (매월)","loans",i,"day",l.day,{unit:"일",step:"1"})}${fld("연이율","loans",i,"rate",l.rate,{unit:"%"})}${mfld("시작","loans",i,"from",l.from)}${mfld("끝","loans",i,"to",l.to)}${cardSel("loans",i,l.card)}</div>
-    <div class="meta"><label class="toggle"><input type="checkbox" ${l.skipM&&l.skipM===ymS(nextOn(dayOf(l.day)))?"checked":""} data-list="loans" data-i="${i}" data-f="skipM"> 이번 달 상환금은 이미 냄</label></div></div>`).join("")+`<button class="add" type="button" data-add="loans">＋ 대출·세금 추가</button>`+upd("loans");
+    <div class="meta"><label class="toggle"><input type="checkbox" ${l.skipM&&l.skipM===ymS(nextOn(dayOf(l.day)))?"checked":""} data-list="loans" data-i="${i}" data-f="skipM"> 이번 달 상환금은 이미 냄</label></div></div>`).join("")+`<button class="add" type="button" data-add="loans">＋ 대출·세금 추가</button>`+clrBtn("loans")+upd("loans");
 
   const howSel=(x,attrs)=>`<span class="money"><select ${attrs} data-f="how" aria-label="결제 방법"><option value="bank" ${(x.how||"bank")==="bank"?"selected":""}>통장</option>${D.cards.map(c=>`<option value="card:${esc(c.id)}" ${x.how==="card:"+c.id?"selected":""}>${esc(c.name)}</option>`).join("")}${((x.how||"bank")!=="bank"&&!linkedCard(x,D.cards))?`<option value="${esc(x.how)}" selected>카드 (지정 안 함)</option>`:""}</select></span>`;
   $("ess").innerHTML=`<div class="cattools"><button class="subtog" type="button" data-allsub="open">모두 펼치기</button><button class="subtog" type="button" data-allsub="close">모두 접기</button></div>`+D.ess.map((e,i)=>{
@@ -1567,6 +1570,8 @@ document.addEventListener("click",e=>{
   const a=e.target.closest("[data-add]");
   if(a){const L=a.dataset.add;D[L].push(clone(BLANK[L]));if(L==="cards")D.cards[D.cards.length-1].id=newId();if(L==="plans")D.plans[D.plans.length-1].asOf=iso(T0);if(L==="ess")OPEN.add(D.ess.length-1);if(L==="alloc")AOPEN.add(D.alloc.length-1);mark(secOf(L),true);
     const ins=$(L==="accounts"?"bankbox":L==="alloc"?"goalbox":secOf(L)).querySelectorAll(`.tname[data-list="${L}"]`);const last=ins[ins.length-1];if(last){last.focus();last.select()}return}
+  const cl=e.target.closest("[data-clr]");
+  if(cl){const L=cl.dataset.clr;D[L]=D[L].filter(x=>!isDone(L,x));mark(secOf(L),true);return}
   const d=e.target.closest("[data-del]");
   if(d){const L=d.dataset.del;if(L==="ess")OPEN.clear();if(L==="alloc")AOPEN.clear();D[L].splice(+d.dataset.i,1);mark(secOf(L),true);return}
   const ae=e.target.closest("[data-aedit]");if(ae){AEDIT=!AEDIT;buildInputs();return}
@@ -2700,6 +2705,7 @@ html[data-theme="light"]:not(#_){background:#EDE9E1!important;background-attachm
 :root[data-theme="light"] [data-sec="dash"] .dtiles .tile .ds:not(#_),:root[data-theme="light"] :is(.dbnext,.dbfix,.dbassets .ds):not(#_){color:var(--muted)!important}
 @media (prefers-color-scheme:light){:root:not([data-theme="dark"]) .donut svg [stroke="var(--surface)"]{stroke:color-mix(in srgb,#fff 35%,var(--bg));stroke-width:2.5}}
 :root[data-theme="light"] .donut svg [stroke="var(--surface)"]{stroke:color-mix(in srgb,#fff 35%,var(--bg));stroke-width:2.5}
+.clr{display:block;margin:0 auto 8px;background:none;border:0;color:var(--muted);font:inherit;font-size:13px;cursor:pointer;padding:6px 10px}
 </style>
 <script>
 (()=>{const SEL=".row,.aitem,.sitem,.cat";const sig=e=>[...e.querySelectorAll("input,select")].map(x=>x.value).join("|")+"#"+e.textContent.trim().slice(0,40);
